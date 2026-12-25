@@ -20,7 +20,8 @@ async function phone(viewport) {
   await spy(page);
   await page.goto(`${site.url}index.html`);
   await page.evaluate(async () => {
-    const { Qwasm2Play } = await import('./qwasm2/qwasm2.sdk.js');
+    const { Qwasm2Play, QWASM2_SPEC } = await import('./qwasm2/qwasm2.sdk.js');
+    QWASM2_SPEC.config.renderer.default = 'soft'; // without a graphics card, several times faster
     const { resume } = Qwasm2Play.prototype;
     Qwasm2Play.prototype.resume = function (...args) { window.quake = this; return resume.apply(this, args); };
     const { press } = Qwasm2Play.prototype;
@@ -59,6 +60,8 @@ async function phone(viewport) {
   };
   /** Where the player is and looks. */
   page.player = () => page.evaluate(() => { const [x, y, z, pitch, yaw] = viewpos(); return { origin: [x, y, z], angle: [pitch, yaw] }; });
+  /** Time as the game sees it: a slow machine draws few frames, and the player stops after so many. */
+  page.frames = (count) => page.evaluate(async (n) => { while (n--) await new Promise(requestAnimationFrame); }, count);
   page.pressed = () => page.evaluate(() => presses.splice(0));
   return { context, page };
 }
@@ -103,8 +106,9 @@ describe('touch', { concurrency: 2 }, () => {
     await finger.up(3);
     await finger.up(2);
     await page.waitForTimeout(700);
+    await page.frames(30);
     const stopped = await player();
-    await page.waitForTimeout(400);
+    await page.frames(20);
     assert.ok(apart(stopped, await player()) < 2, 'lifted, it stops');
 
     await page.pressed();
@@ -160,8 +164,9 @@ describe('touch', { concurrency: 2 }, () => {
     await page.locator('[data-id=continue]').tap();
     await screen('game');
     await page.waitForTimeout(700);
+    await page.frames(30);
     const at = await player();
-    await page.waitForTimeout(400);
+    await page.frames(20);
     assert.ok(apart(at, await player()) < 2, 'the stick held on pausing is let go');
 
     // upright it is never fullscreen: turned it is, and turned back it is not, still playing
