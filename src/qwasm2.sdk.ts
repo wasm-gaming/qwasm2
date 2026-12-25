@@ -96,7 +96,7 @@ const CINEMATIC = 64;
 /** The Emscripten module (`createQuake2`, from qwasm2.js). */
 interface Qwasm2FS {
   mkdir(path: string): void;
-  writeFile(path: string, data: Uint8Array | string): void;
+  writeFile(path: string, data: Uint8Array | string, options?: { canOwn: boolean }): void;
   readFile(path: string): Uint8Array;
   readdir(path: string): string[];
   unlink(path: string): void;
@@ -598,7 +598,8 @@ export class Qwasm2Play extends EnginePlayBase<Qwasm2Payloads> {
 
     for (const path of [DATA_DIR, '/qwasm2', HOME, SAVES]) Module.FS.mkdir(path);
     // numbered without gaps: Quake II stops looking at the first one missing
-    paks.forEach((pak, i) => Module.FS.writeFile(`${DATA_DIR}/pak${i}.pak`, pak));
+    // and not copied: the full game's is 180 MB, and a phone has little to spare
+    paks.forEach((pak, i) => Module.FS.writeFile(`${DATA_DIR}/pak${i}.pak`, pak, { canOwn: true }));
     for (const [name, bytes] of kept) this.#restore(Module.FS, name, bytes);
     Module.FS.writeFile(`${HOME}/autoexec.cfg`, this.#autoexec());
 
@@ -783,7 +784,7 @@ export class Qwasm2Play extends EnginePlayBase<Qwasm2Payloads> {
   #awaitPicture(): void {
     clearInterval(this.#pictureTimer);
     this.#pictureTimer = setInterval(() => {
-      if (this.#live && (this.#pauseOwner || !this.status.inGame)) return;
+      if (this.#live && !this.status.inGame) return;
       clearInterval(this.#pictureTimer);
       this.#flushing = this.#flushing.then(async () => {
         if (!this.#live || !slotsIn(this.#module!.FS).includes(AUTOSAVE)) return;

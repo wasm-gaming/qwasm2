@@ -1,0 +1,147 @@
+/* Quake II's app: start screen, saved games and pause menu.
+   engine-specs `--wg-*` tokens when the host sets them; same values as fallbacks. */
+
+.q2-app {
+  --ring: var(--wg-focus-ring, 0 0 0 3px #fff);
+  --line: var(--wg-line, rgb(255 255 255 / 0.12));
+  --text: var(--wg-text, #f4f6fb);
+  --muted: var(--wg-muted, #a3a9b8);
+  --danger: var(--wg-danger, #f87171);
+  --ui: var(--wg-font-ui, 'Inter Variable', 'Inter', system-ui, sans-serif);
+  --display: var(--wg-font-display, 'Unbounded Variable', 'Unbounded', system-ui, sans-serif);
+  --ease: var(--wg-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  position: absolute; inset: 0; overflow: hidden; background: #000; color: var(--text);
+  font: 500 1rem/1.4 var(--ui); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.q2-app * { box-sizing: border-box; }
+.q2-app [hidden] { display: none; }
+.q2-stage, .q2-backdrop, .q2-overlay { position: absolute; inset: 0; }
+.q2-stage { display: grid; place-items: center; overflow: hidden; }
+
+/* The last saved game, out of focus, until the game itself is behind the menus. */
+.q2-backdrop { background: #0b0908 center / cover; filter: blur(22px) brightness(0.55); transform: scale(1.08); }
+.q2-app:has(canvas) .q2-backdrop, .q2-app[data-screen='game'] .q2-backdrop { display: none; }
+
+/* By touch (touch.js). On its side the controls lie on the picture; upright they have the lower part. */
+.q2-touch {
+  --size: clamp(48px, 15vmin, 84px); --edge: max(18px, 4vmin);
+  position: absolute; inset: 0; touch-action: none; overscroll-behavior: none;
+  -webkit-touch-callout: none;
+}
+.q2-touch .stick {
+  position: absolute; width: calc(var(--size) * 1.9); aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%);
+  left: calc(var(--edge) + var(--size) + env(safe-area-inset-left, 0px)); top: calc(100% - var(--edge) - var(--size) - var(--wg-safe-bottom, 0px));
+  display: grid; place-items: center; border: 2px solid rgb(255 255 255 / 0.3); background: rgb(0 0 0 / 0.18); opacity: 0.6; pointer-events: none;
+}
+.q2-touch .stick.is-held { opacity: 1; }
+.q2-touch .stick i { width: 44%; aspect-ratio: 1; border-radius: 50%; background: rgb(255 255 255 / 0.5); }
+.q2-touch button {
+  all: unset; position: absolute; box-sizing: border-box; width: var(--size); height: var(--size); display: grid; place-items: center;
+  border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.3); background: rgb(0 0 0 / 0.3); touch-action: none;
+}
+.q2-touch button.is-held { background: rgb(255 255 255 / 0.35); }
+.q2-touch svg { width: 52%; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; pointer-events: none; }
+.q2-touch button { --right: calc(var(--edge) + env(safe-area-inset-right, 0px)); --bottom: calc(var(--edge) + var(--wg-safe-bottom, 0px)); right: var(--right); bottom: var(--bottom); }
+.q2-touch { --small: max(48px, calc(var(--size) * 0.75)); }
+.q2-touch [data-control='attack'] { width: calc(var(--size) * 1.3); height: calc(var(--size) * 1.3); right: calc(var(--right) + var(--size) * 0.9); bottom: calc(var(--bottom) + var(--size) * 0.35); background: rgb(92 107 47 / 0.6); }
+.q2-touch [data-control='jump'] { bottom: calc(var(--bottom) + var(--size) * 0.95); right: calc(var(--right) - var(--size) * 0.2); }
+.q2-touch [data-control='crouch'] { bottom: calc(var(--bottom) - var(--size) * 0.15); right: calc(var(--right) - var(--size) * 0.2); }
+.q2-touch [data-control='nextWeapon'], .q2-touch [data-control='previousWeapon'] { width: var(--small); height: var(--small); bottom: calc(var(--bottom) + var(--size) * 2.1); }
+.q2-touch [data-control='previousWeapon'] { right: calc(var(--right) + var(--small) + 14px); }
+/* Now and then: along the top, before the pause button */
+.q2-touch [data-control='useItem'], .q2-touch [data-control='nextItem'], .q2-touch [data-control='objectives'] { width: 48px; height: 48px; bottom: auto; top: calc(12px + var(--wg-safe-top, 0px)); }
+.q2-touch [data-control='objectives'] { right: calc(var(--right) + 60px); }
+.q2-touch [data-control='useItem'] { right: calc(var(--right) + 120px); }
+.q2-touch [data-control='nextItem'] { right: calc(var(--right) + 180px); }
+.q2-touch [data-pause] { width: 48px; height: 48px; bottom: auto; top: calc(12px + var(--wg-safe-top, 0px)); }
+@media (orientation: portrait) { .q2-app[data-touch] .q2-stage { bottom: 42%; } }
+
+.q2-overlay {
+  display: grid; place-items: center; overflow: auto; scrollbar-width: none;
+  padding: max(16px, var(--wg-safe-top, 0px)) 16px max(16px, var(--wg-safe-bottom, 0px));
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 38%, transparent), transparent 60%), rgb(8 6 5 / 0.66);
+}
+.q2-app[data-screen='game'] .q2-overlay { display: none; }
+/* Settings change the picture: let it be seen. */
+.q2-app[data-screen='settings'] .q2-overlay { background: rgb(8 6 5 / 0.35); }
+
+.q2-app h2 { margin: 0; font: 700 clamp(1.3rem, 3vw, 2rem) / 1.2 var(--display); letter-spacing: -0.02em; }
+.q2-app .kicker { margin: 0 0 4px; font-weight: 600; color: var(--muted); }
+.q2-app .text { margin: 0 0 8px; color: var(--muted); line-height: 1.5; user-select: text; }
+
+.q2-loading { display: grid; justify-items: center; gap: 22px; color: var(--muted); }
+.q2-loading img { width: min(240px, 46vw); border-radius: 12px; }
+.q2-loading p { margin: 0; }
+
+.q2-panel {
+  width: min(440px, 100%); display: grid; gap: 8px; padding: 26px; border-radius: 16px;
+  background: rgb(22 18 16 / 0.94); border: 1px solid var(--line); box-shadow: 0 40px 100px -30px #000;
+}
+.q2-panel header { margin-bottom: 10px; }
+.item {
+  all: unset; box-sizing: border-box; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 10px 16px; border-radius: 10px; background: rgb(255 255 255 / 0.06); font-weight: 600; cursor: pointer;
+}
+.item small { font-weight: 500; font-size: 0.82rem; color: var(--muted); text-align: right; }
+.item[disabled] { opacity: 0.45; cursor: default; }
+.item.is-focused { background: #fff; color: #14100e; box-shadow: var(--ring); }
+.item.is-focused small { color: #57504c; }
+.item.is-danger.is-focused { background: var(--danger); color: #1a0505; box-shadow: 0 0 0 3px var(--danger); }
+
+.q2-saves { width: min(1100px, 100%); max-height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 18px; }
+.q2-saves .grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px;
+  overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; scroll-padding: 6px;
+}
+.save { all: unset; box-sizing: border-box; display: grid; align-content: start; gap: 2px; min-width: 0; padding: 8px; border-radius: 12px; cursor: pointer; }
+.save .frame { display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; border-radius: 6px; overflow: hidden; background: rgb(255 255 255 / 0.07); }
+.save .frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.save strong, .save small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save small { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.save.is-empty .frame { background: none; border: 2px dashed rgb(255 255 255 / 0.2); }
+.save.is-empty strong { color: var(--muted); }
+.save[disabled] { opacity: 0.45; cursor: default; }
+.save.is-focused { background: #fff; color: #14100e; box-shadow: var(--ring); }
+.save.is-focused strong { color: inherit; }
+.save.is-focused small { color: #57504c; }
+.save.is-focused.is-empty .frame { border-color: rgb(0 0 0 / 0.3); }
+
+.q2-hints { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; color: var(--muted); font-size: 0.85rem; }
+.q2-hints .hint, .q2-hints span { all: unset; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.q2-hints .hint:hover { color: var(--text); }
+.q2-hints kbd {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: rgb(255 255 255 / 0.14); color: var(--text); font: 700 0.72rem var(--ui);
+}
+.q2-hints kbd.is-A { color: #86efac; }
+.q2-hints kbd.is-B { color: #fca5a5; }
+.q2-hints kbd.is-Y { color: #fde047; }
+.q2-hints kbd.key { margin-left: -3px; background: none; border: 1px solid rgb(255 255 255 / 0.25); color: var(--muted); }
+/* On a touch screen the hints are the buttons. */
+@media (hover: none) and (pointer: coarse) {
+  .q2-hints kbd { display: none; }
+  .q2-hints .hint { min-height: 48px; padding: 0 18px; border-radius: 24px; background: rgb(255 255 255 / 0.1); color: var(--text); font-weight: 600; }
+}
+
+.q2-toast {
+  position: absolute; left: 50%; bottom: calc(28px + var(--wg-safe-bottom, 0px)); transform: translateX(-50%); margin: 0;
+  max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 10px; background: rgb(22 18 16 / 0.94); border: 1px solid var(--line);
+  font-weight: 600; pointer-events: none;
+}
+
+.q2-settings { width: 100%; max-height: 100%; display: grid; place-items: center; }
+.q2-settings .wg-settings { max-height: 100%; }
+
+/* The pause menu whole, on a laptop's window or a phone on its side. */
+@media (max-height: 640px) {
+  .q2-panel { padding: 14px 20px; gap: 5px; }
+  .q2-panel .item { min-height: 0; padding-block: clamp(4px, 1.4vh, 10px); }
+  .q2-panel h2 { font-size: 1.3rem; }
+  .q2-panel .q2-hints { margin-top: 4px; }
+  .q2-panel header { margin-bottom: 2px; }
+  .q2-panel .kicker { display: none; }
+}
+@media (max-width: 480px) { .q2-saves .grid { grid-template-columns: 1fr 1fr; gap: 8px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .item, .save { transition: background 0.12s var(--ease), box-shadow 0.12s var(--ease); }
+}

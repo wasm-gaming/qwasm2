@@ -13,11 +13,15 @@
     "./options": {
       "types": "./dist/qwasm2/qwasm2.options.d.ts",
       "import": "./dist/qwasm2/qwasm2.options.js"
+    },
+    "./app": {
+      "import": "./dist/qwasm2/app/app.js"
     }
   },
   "files": [
     "dist/qwasm2/",
     "src/*.ts",
+    "src/app/",
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSE"

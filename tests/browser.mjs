@@ -42,3 +42,21 @@ export const shot = (page, name) => SHOTS && page.screenshot({ path: join(SHOTS,
 
 /** Two levels that the data has: the demo's are not the full game's. */
 export const maps = () => (statSync(dataFile('pak0.pak')).size < 100e6 ? ['demo1', 'demo2'] : ['base1', 'base2']);
+
+/**
+ * Lets the tests see the engine inside the app: `M`, its module, and `log`, what it prints.
+ * And `viewpos()`, the player's place and view, as Quake II prints them.
+ */
+export async function spy(page) {
+  await page.route(/\/qwasm2\.js$/, (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `import create from '${new URL(route.request().url()).pathname}?real';
+      window.log = [];
+      window.viewpos = () => {
+        const seen = log.length;
+        M.ccall('web_command', 'number', ['string', 'number'], ['viewpos', 1]);
+        return log.slice(seen).join(' ').match(/position: (-?\\d+) (-?\\d+) (-?\\d+), angles: (-?\\d+) (-?\\d+)/).slice(1).map(Number);
+      };
+      export default async (o) => (window.M = await create({ ...o, print: (t) => { log.push(t); } }));`,
+  }));
+}

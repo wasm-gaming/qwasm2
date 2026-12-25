@@ -13,7 +13,7 @@ layout and conventions it follows. The plan is the latest directory in `ROADMAP/
 - `patches/`: our changes to upstream's files, one per topic. `engine/`: our own C files, compiled in.
 - `scripts/`: the pinned build. `tests/`: Chromium on the built engine.
 - `src/qwasm2.*.ts`: the SDK, on engine-specs: options, controls, picture size, saved games, and the engine itself.
-- `src/demo/`: for now, a bare page to try the engine on real machines (`make preview`).
+- `src/app/`: the app, plain JS and CSS on the SDK. `src/demo/`: its smallest host (`make preview`).
 - Output in `dist/`, git-ignored: the engine, two renderers and the game, which must stay together.
 
 ## Verification commands

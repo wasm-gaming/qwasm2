@@ -1,105 +1,181 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quake II - engine test page</title>
-<!-- The bare engine, to try it on real machines. Milestone 4 replaces it with the demo of the package. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quake II in the browser</title>
+<link rel="icon" href="data:,">
+<!-- The smallest host of Quake II's app: it asks for the PAK files, keeps them in this browser (OPFS)
+     and mounts the app. Serve the folder over http(s): modules do not load from file://. -->
 <style>
-  body { margin: 0; background: #111; color: #ddd; font: 16px/1.5 system-ui, sans-serif; }
-  #setup { max-width: 36rem; margin: 10vh auto; padding: 0 1rem; }
-  button, select, input { font: inherit; margin: .3rem 0; }
-  canvas { display: block; width: 100vw; height: 100vh; }
-  #fps { position: fixed; top: 0; right: 0; padding: .2rem .5rem; background: #000a; }
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; background: #090a07; color: #f4f6fb; font: 500 1rem/1.5 system-ui, sans-serif; }
+  #app { position: fixed; inset: 0; touch-action: manipulation; }
+  main { min-height: 100%; box-sizing: border-box; display: grid; place-content: center; justify-items: start; gap: 14px; padding: 24px; max-width: 560px; margin: auto; }
+  h1 { margin: 0; font-size: 1.8rem; line-height: 1.2; }
+  p { margin: 0; color: #a3a9b8; }
+  label, button { display: inline-block; padding: 12px 20px; border: 0; border-radius: 10px; background: #fff; color: #14100e; font: 600 1rem system-ui, sans-serif; cursor: pointer; }
+  label:focus-within, button:focus-visible { outline: 3px solid #a3bf4a; outline-offset: 3px; }
+  button { background: #25281d; color: inherit; }
+  input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  body.is-over main { outline: 3px dashed #a3bf4a; outline-offset: -16px; }
+  a { color: inherit; }
+  footer { margin-top: 14px; font-size: 0.85rem; color: #a3a9b8; }
   [hidden] { display: none !important; }
 </style>
-<div id="setup">
-  <h1>Quake II, engine test page</h1>
-  <p>Choose your <code>pak0.pak</code> and, for the full game, <code>pak1.pak</code> and <code>pak2.pak</code> too.
-    They stay in this browser. Nothing is saved here when you close the page.</p>
-  <p><input type="file" id="files" multiple aria-label="PAK files"></p>
-  <p><label>Renderer <select id="renderer"><option value="gles3">WebGL 2</option><option value="soft">Software</option></select></label></p>
-  <p><button id="play" disabled>Play</button> <span id="message" role="status"></span></p>
-</div>
-<canvas id="canvas" tabindex="-1" hidden></canvas>
-<div id="fps" hidden></div>
+</head>
+<body>
+<main id="ask" hidden>
+  <h1>Quake II</h1>
+  <p id="what"></p>
+  <label><span id="choose"></span><input id="files" type="file" accept=".pak,.exe,.zip" multiple></label>
+  <p id="status" role="status"></p>
+  <button id="play" hidden></button>
+  <footer>
+    <p id="free"></p>
+    <p><span id="open"></span> <a href="https://github.com/wasm-gaming/qwasm2">github.com/wasm-gaming/qwasm2</a></p>
+  </footer>
+</main>
+<div id="app" hidden></div>
 <script type="module">
-import create from './qwasm2/qwasm2.js';
+import { mount } from './qwasm2/app/app.js';
+import { createInput, resolveLocale, uiTokensCss } from './qwasm2/engine-specs.js';
 
+const locale = resolveLocale();
+document.documentElement.lang = locale;
+const TEXT = {
+  en: {
+    free: 'No Quake II? <a>Its official demo</a> is free: download it and choose the .exe here, without opening it.',
+    open: 'Free software, GPL-2.0-or-later:',
+    what: 'Choose the files of your game: pak0.pak and, if you have them, pak1.pak and pak2.pak, in its baseq2 folder. They stay in this browser: nothing is uploaded.',
+    choose: 'Choose files', play: 'Play', ready: 'Ready: {files}', needs: 'pak0.pak is missing.', reading: 'Reading {file}…',
+    wrong: '{file} is not pak0.pak, pak1.pak or pak2.pak, nor the demo.', full: 'There is no room in this browser for {file}.',
+  },
+  es: {
+    free: '¿No tienes Quake II? <a>Su demo oficial</a> es gratis: descárgala y elige aquí el .exe, sin abrirlo.',
+    open: 'Software libre, GPL-2.0-or-later:',
+    what: 'Elige los archivos de tu juego: pak0.pak y, si los tienes, pak1.pak y pak2.pak, de su carpeta baseq2. Se quedan en este navegador: no se sube nada.',
+    choose: 'Elegir archivos', play: 'Jugar', ready: 'Listos: {files}', needs: 'Falta pak0.pak.', reading: 'Leyendo {file}…',
+    wrong: '{file} no es pak0.pak, pak1.pak ni pak2.pak, ni la demo.', full: 'No hay sitio en este navegador para {file}.',
+  },
+}[locale];
 const $ = (id) => document.getElementById(id);
-const SETTINGS = `set vid_gamma 1.6
-set cl_run 1
-bind w +forward
-bind s +back
-bind a +moveleft
-bind d +moveright
-bind SPACE +moveup
-bind c +movedown
-bind MOUSE1 +attack
-bind MWHEELUP weapprev
-bind MWHEELDOWN weapnext
-bind TRIG_RIGHT +attack
-bind BTN_SOUTH +moveup
-bind BTN_EAST +movedown
-bind SHOULDR_LEFT weapprev
-bind SHOULDR_RIGHT weapnext
-`;
+const style = document.createElement('style');
+style.textContent = uiTokensCss();
+document.head.append(style);
+$('free').innerHTML = TEXT.free;
+$('free').querySelector('a').href = 'https://deponie.yamagi.org/quake2/idstuff/q2-314-demo-x86.exe';
+for (const id of ['what', 'choose', 'play', 'open']) $(id).textContent = TEXT[id];
 
-const paks = () => [...$('files').files].filter((f) => /^pak\d\.pak$/i.test(f.name));
-const size = () => [innerWidth, innerHeight].map((v) => Math.round(v * devicePixelRatio));
-
-function stop(text) {
-  $('canvas').hidden = $('fps').hidden = true;
-  $('setup').hidden = false;
-  $('message').textContent = text;
-}
-
-$('files').onchange = () => {
-  $('play').disabled = !paks().some((f) => f.name.toLowerCase() === 'pak0.pak');
-  $('message').textContent = $('play').disabled ? 'pak0.pak is missing' : '';
-};
-
-$('play').onclick = async () => {
-  $('play').disabled = true;
-  $('message').textContent = 'Loading...';
+const NAMES = ['pak0.pak', 'pak1.pak', 'pak2.pak'];
+const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('qwasm2-demo', { create: true });
+const stored = async (name) => {
   try {
-    const M = await create({
-      canvas: $('canvas'),
-      onQuit: () => stop('Reload the page to play again.'),
-      onFatal: (m) => stop(`The engine stopped: ${m}`),
-    });
-    for (const dir of ['/baseq2', '/qwasm2', '/qwasm2/baseq2']) M.FS.mkdir(dir);
-    for (const f of paks()) M.FS.writeFile(`/baseq2/${f.name.toLowerCase()}`, new Uint8Array(await f.arrayBuffer()));
-    M.FS.writeFile('/qwasm2/baseq2/autoexec.cfg', SETTINGS);
-    $('setup').hidden = true;
-    $('canvas').hidden = $('fps').hidden = false;
-    const [width, height] = size();
-    try {
-      M.callMain(['+set', 'vid_renderer', $('renderer').value, '+set', 'r_mode', '-1',
-        '+set', 'r_customwidth', `${width}`, '+set', 'r_customheight', `${height}`]);
-    } catch (e) {
-      if (e !== 'unwind') throw e; // how the engine leaves main() to run by frames
-    }
-    let timer;
-    addEventListener('resize', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => M._web_set_size(...size()), 300);
-    });
-    document.addEventListener('visibilitychange', () => M._web_pause(document.hidden ? 1 : 0));
-
-    let frames = 0, since = performance.now();
-    requestAnimationFrame(function count(now) {
-      frames++;
-      if (now - since > 1000) {
-        const renderer = M.ccall('web_get_cvar', 'string', ['string'], ['vid_renderer']);
-        $('fps').textContent = `${Math.round(frames * 1000 / (now - since))} fps, ${M.canvas.width}x${M.canvas.height}, ${renderer}`;
-        frames = 0;
-        since = now;
-      }
-      requestAnimationFrame(count);
-    });
-  } catch (e) {
-    stop(`It did not start: ${e.message ?? e}`);
+    const file = await (await (await folder()).getFileHandle(name)).getFile();
+    return file.size ? file : null;
+  } catch {
+    return null;
   }
 };
+
+/** The `baseq2/pak0.pak` inside a zip, which the demo's .exe also is; `null` if there is none. */
+async function unzip(file) {
+  const view = async (from, to) => new DataView(await file.slice(from, to).arrayBuffer());
+  const tailAt = Math.max(0, file.size - 65_557); // the end record, and the longest comment after it
+  const tail = await view(tailAt);
+  let end = tail.byteLength - 22;
+  while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) return null;
+  const size = tail.getUint32(end + 12, true);
+  // a program in front of the zip may not be counted in its offsets
+  const start = tailAt + end - size;
+  const before = start - tail.getUint32(end + 16, true);
+  const list = await view(start, start + size);
+  for (let at = 0; at + 46 <= size; ) {
+    const packed = list.getUint32(at + 20, true);
+    const [names, extra, comment] = [28, 30, 32].map((offset) => list.getUint16(at + offset, true));
+    const name = new TextDecoder().decode(new Uint8Array(list.buffer, at + 46, names));
+    if (/(^|\/)baseq2\/pak0\.pak$/i.test(name)) {
+      const head = before + list.getUint32(at + 42, true);
+      const local = await view(head, head + 30);
+      const from = head + 30 + local.getUint16(26, true) + local.getUint16(28, true);
+      const data = file.slice(from, from + packed);
+      return list.getUint16(at + 10, true) === 0 ? data : new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    }
+    at += 46 + names + extra + comment;
+  }
+  return null;
+}
+
+async function add(files) {
+  const say = (text, file) => void ($('status').textContent = text.replace('{file}', file.name));
+  const paks = new Map();
+  for (const file of files) {
+    let name = file.name.toLowerCase();
+    let pak = file;
+    if (/\.(exe|zip)$/.test(name)) {
+      say(TEXT.reading, file);
+      name = 'pak0.pak';
+      pak = await unzip(file).catch(() => null);
+    }
+    if (!pak || !NAMES.includes(name) || (await pak.slice(0, 4).text()) !== 'PACK') return say(TEXT.wrong, file);
+    paks.set(name, pak);
+  }
+  const dir = await folder();
+  // Another pak0 is another game: what did not come with it is the old one's.
+  if (paks.has('pak0.pak')) for (const name of NAMES) if (!paks.has(name)) await dir.removeEntry(name).catch(() => {});
+  for (const [name, pak] of paks) {
+    say(TEXT.reading, { name });
+    try {
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(pak);
+      await writable.close();
+    } catch {
+      return say(TEXT.full, { name });
+    }
+  }
+  navigator.storage.persist?.();
+  await refresh();
+}
+
+async function refresh() {
+  const there = [];
+  for (const name of NAMES) if (await stored(name)) there.push(name);
+  $('play').hidden = !there.includes('pak0.pak');
+  $('status').textContent = there.length === 0 ? '' : there.includes('pak0.pak') ? TEXT.ready.replace('{files}', there.join(', ')) : TEXT.needs;
+  return there;
+}
+
+async function play() {
+  const there = await refresh();
+  $('ask').hidden = true;
+  $('app').hidden = false;
+  const read = (name) => async () => new Uint8Array(await (await stored(name)).arrayBuffer());
+  await mount($('app'), {
+    game: { slug: 'quake2', title: 'Quake II' },
+    storage: { namespace: 'quake2' },
+    assets: Object.fromEntries(there.map((name) => [name.slice(0, 4), read(name)])),
+    input: createInput(),
+    locale,
+    // One engine per page: the next one needs a new page.
+    exit: () => location.replace('?files'),
+  });
+}
+
+// Phones do not know what a .pak is, and grey it out: there, any file can be chosen.
+if (matchMedia('(pointer: coarse)').matches) $('files').removeAttribute('accept');
+$('files').onchange = (event) => add([...event.target.files]);
+$('play').onclick = play;
+addEventListener('dragover', (event) => { event.preventDefault(); document.body.classList.add('is-over'); });
+addEventListener('dragleave', () => document.body.classList.remove('is-over'));
+addEventListener('drop', (event) => {
+  event.preventDefault();
+  document.body.classList.remove('is-over');
+  if (!$('ask').hidden) add([...event.dataTransfer.files]);
+});
+
+if ((await refresh()).includes('pak0.pak') && !location.search) await play();
+else $('ask').hidden = false;
 </script>
+</body>
 </html>

@@ -1,12 +1,15 @@
-name: Test the engine
+name: Build the package and test it
 description: >
-  Every test on the engine the `wasm` job built, in Chromium with id Software's official demo.
+  SDK, app and demo around the engine the `wasm` job built, and every test on them, in Chromium with
+  id Software's official demo, which stays out of dist/. Leaves the tested package in dist/.
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@v4
       with:
         node-version: 24
+        cache: npm
+        registry-url: https://registry.npmjs.org
     - uses: actions/download-artifact@v4
       with: { name: wasm-dist, path: dist/qwasm2 }
     - uses: actions/cache@v4
@@ -15,8 +18,9 @@ runs:
         key: quake2-demo-${{ hashFiles('scripts/fetch-demo.sh') }}
     - shell: bash
       run: |
+        npm ci
         make data
         npm install -g playwright@1.63.0
         playwright install --with-deps chromium-headless-shell
     - shell: bash
-      run: NODE_PATH=$(npm root -g) make test
+      run: NODE_PATH=$(npm root -g) make demo test

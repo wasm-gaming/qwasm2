@@ -18,7 +18,7 @@ node_modules: package.json
 	npm install
 	@touch node_modules
 
-build: build-wasm build-sdk demo ## The package and the test page -> dist/
+build: build-wasm build-sdk demo ## The package and the demo -> dist/
 
 build-sdk: node_modules ## The SDK: TypeScript -> dist/qwasm2/ (no WASM)
 	$(BIN)/tsc -p tsconfig.json
@@ -26,7 +26,10 @@ build-sdk: node_modules ## The SDK: TypeScript -> dist/qwasm2/ (no WASM)
 	# loads from any static server, with no bundler and no import map.
 	cp $(SPECS)/dist/engine-specs.js dist/qwasm2/engine-specs.js
 	node scripts/localize-specs.mjs dist/qwasm2
-	cp LICENSE dist/qwasm2/
+	cp LICENSE THIRD_PARTY_NOTICES.md dist/qwasm2/
+	# The app: plain JS and CSS, which imports the SDK next to it
+	mkdir -p dist/qwasm2/app
+	cp src/app/app.js src/app/touch.js src/app/app.css dist/qwasm2/app/
 
 typecheck: node_modules ## Type-check the SDK
 	$(BIN)/tsc -p tsconfig.json --noEmit
@@ -40,7 +43,7 @@ build-wasm-ci: ## Same build, run directly (CI runs inside the emsdk container)
 data: ## The official demo, for the tests -> .tmp/quake2-demo/
 	bash scripts/fetch-demo.sh
 
-test: build-sdk ## The SDK and the engine in Chromium (needs playwright, and `make data` or QUAKE2_DATA=<dir with pak0.pak>)
+test: build-sdk demo ## The SDK and the engine in Chromium (needs playwright, and `make data` or QUAKE2_DATA=<dir with pak0.pak>)
 	node --test tests/*.test.mjs
 
 demo: ## A page to play it with your own PAK files -> dist/index.html
