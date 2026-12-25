@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wasm-gaming <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:47:33 +0000
+Subject: [PATCH] Keys by position in game
+
+---
+ src/client/input/sdl2.c | 56 +++++++++++++++++++++++++++++++++++++++++
+ src/client/menu/menu.c  |  9 +++++++
+ 2 files changed, 65 insertions(+)
+
+diff --git a/src/client/input/sdl2.c b/src/client/input/sdl2.c
+index 5043a91..879df70 100644
+--- a/src/client/input/sdl2.c
++++ b/src/client/input/sdl2.c
+@@ -844,6 +844,45 @@ qboolean IN_NumpadIsOn()
+     return false;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++qboolean M_IsBinding(void);	// menu.c
++
++/*
++ * What a key types depends on the keyboard's layout, where it is does not:
++ * in game, and when binding, the letters and signs are those a US keyboard
++ * has in that place. Text is still typed as it is.
++ */
++static SDL_Keycode
++IN_KeyByPosition(SDL_Scancode sc, SDL_Keycode kc)
++{
++	if (cls.key_dest != key_game && !M_IsBinding())
++	{
++		return kc;
++	}
++
++	if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)
++	{
++		return 'a' + (sc - SDL_SCANCODE_A);
++	}
++
++	switch (sc)
++	{
++		case SDL_SCANCODE_MINUS: return '-';
++		case SDL_SCANCODE_EQUALS: return '=';
++		case SDL_SCANCODE_LEFTBRACKET: return '[';
++		case SDL_SCANCODE_RIGHTBRACKET: return ']';
++		case SDL_SCANCODE_BACKSLASH:
++		case SDL_SCANCODE_NONUSBACKSLASH: return '\\';
++		case SDL_SCANCODE_SEMICOLON: return ';';
++		case SDL_SCANCODE_APOSTROPHE: return '\'';
++		case SDL_SCANCODE_COMMA: return ',';
++		case SDL_SCANCODE_PERIOD: return '.';
++		case SDL_SCANCODE_SLASH: return '/';
++		default: return kc;
++	}
++}
++#endif
++
+ /* ------------------------------------------------------------------ */
+ 
+ /*
+@@ -949,6 +988,23 @@ IN_Update(void)
+ 				else
+ 				{
+ 					SDL_Keycode kc = event.key.keysym.sym;
++#ifdef __EMSCRIPTEN__
++					// A key is released as what it was pressed as
++					static SDL_Keycode pressed_as[SDL_NUM_SCANCODES];
++
++					if (sc < SDL_NUM_SCANCODES)
++					{
++						if (down && !event.key.repeat)
++						{
++							pressed_as[sc] = IN_KeyByPosition(sc, kc);
++						}
++
++						if (pressed_as[sc])
++						{
++							kc = pressed_as[sc];
++						}
++					}
++#endif
+ 					if(sc == SDL_SCANCODE_GRAVE && kc != '\'' && kc != '"')
+ 					{
+ 						// special case/hack: open the console with the "console key"
+diff --git a/src/client/menu/menu.c b/src/client/menu/menu.c
+index 03841f0..e103939 100644
+--- a/src/client/menu/menu.c
++++ b/src/client/menu/menu.c
+@@ -959,6 +959,15 @@ char *bindnames[][2] =
+ int keys_cursor;
+ static int menukeyitem_bind;
+ 
++#ifdef __EMSCRIPTEN__
++// The next key pressed is being bound.
++qboolean
++M_IsBinding(void)
++{
++	return cls.key_dest == key_menu && menukeyitem_bind;
++}
++#endif
++
+ static menuframework_s s_keys_menu;
+ static menuframework_s s_joy_menu;
+ static menuaction_s s_keys_actions[NUM_BINDNAMES];

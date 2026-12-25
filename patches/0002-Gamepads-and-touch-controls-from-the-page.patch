@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wasm-gaming <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:47:33 +0000
+Subject: [PATCH] Gamepads and touch controls from the page
+
+SDL only knows the gamepads the browser announces, and takes the first value of a stick as its rest position. Buttons and sticks are read by web_gamepad.c instead, and go through the same dead zones, layouts and menus as before.
+---
+ src/backends/wasm/header/web_input.h | 27 +++++++++++++++++++++++++++
+ src/client/input/sdl2.c              | 24 ++++++++++++++++++++++++
+ src/common/frame.c                   |  9 +++++++++
+ 3 files changed, 60 insertions(+)
+ create mode 100644 src/backends/wasm/header/web_input.h
+
+diff --git a/src/backends/wasm/header/web_input.h b/src/backends/wasm/header/web_input.h
+new file mode 100644
+index 0000000..9f66ee8
+--- /dev/null
++++ b/src/backends/wasm/header/web_input.h
+@@ -0,0 +1,27 @@
++/*
++ * Copyright (C) 2026 wasm-gaming contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or (at
++ * your option) any later version.
++ *
++ * =======================================================================
++ *
++ * The page's gamepads and touch controls, see web_gamepad.c
++ *
++ * =======================================================================
++ */
++
++#ifndef WEB_INPUT_H
++#define WEB_INPUT_H
++
++#include "../../../client/header/client.h"
++
++// Sends the buttons as keys and gives the sticks: left x, y, right x, y, from -1 to 1.
++void IN_WebGamepad(float axes[4]);
++
++// Adds the page's own stick to the player's movement.
++void IN_WebMove(usercmd_t *cmd);
++
++#endif
+diff --git a/src/client/input/sdl2.c b/src/client/input/sdl2.c
+index 5bac170..5043a91 100644
+--- a/src/client/input/sdl2.c
++++ b/src/client/input/sdl2.c
+@@ -38,6 +38,10 @@
+ #include <limits.h>
+ 
+ #include "header/input.h"
++
++#ifdef __EMSCRIPTEN__
++#include "../../backends/wasm/header/web_input.h"
++#endif
+ #include "header/gyro.h"
+ #include "../header/keyboard.h"
+ #include "../header/client.h"
+@@ -1227,6 +1231,19 @@ IN_Update(void)
+ 		}
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	{
++		float axes[4];
++		const qboolean playing = !cl_paused->value && cls.key_dest == key_game;
++
++		IN_WebGamepad(axes);
++		joystick_left_x = playing ? axes[0] * 32767 : 0;
++		joystick_left_y = playing ? axes[1] * 32767 : 0;
++		joystick_right_x = playing ? axes[2] * 32767 : 0;
++		joystick_right_y = playing ? axes[3] * 32767 : 0;
++	}
++#endif
++
+ 	/* Grab and ungrab the mouse if the console or the menu is opened */
+ 	if (in_grab->value == 3)
+ 	{
+@@ -1850,10 +1867,15 @@ IN_Move(usercmd_t *cmd)
+ 		mouse_x = mouse_y = 0;
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	IN_GamepadMove(cmd);
++	IN_WebMove(cmd);
++#else
+ 	if (controller)
+ 	{
+ 		IN_GamepadMove(cmd);
+ 	}
++#endif
+ 
+ 	if (gyro_enabled)
+ 	{
+@@ -2934,7 +2956,9 @@ IN_Init(void)
+ 
+ 	SDL_StartTextInput();
+ 
++#ifndef __EMSCRIPTEN__	// see IN_WebGamepad()
+ 	IN_Controller_Init(false);
++#endif
+ 
+ 	Com_Printf("------------------------------------\n\n");
+ }
+diff --git a/src/common/frame.c b/src/common/frame.c
+index c39c37f..e8abfb3 100644
+--- a/src/common/frame.c
++++ b/src/common/frame.c
+@@ -224,6 +224,15 @@ Qcommon_Mainloop_Iteration(void)
+ 		oldtime = newtime;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++// After a pause of the page's: the time that went by meanwhile is not the game's.
++void
++Qcommon_ResetTime(void)
++{
++	oldtime = Sys_Microseconds();
++}
++#endif
++
+ static void
+ Qcommon_Mainloop(void)
+ {

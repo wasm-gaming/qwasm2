@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quake II - engine test page</title>
+<!-- The bare engine, to try it on real machines. Milestone 4 replaces it with the demo of the package. -->
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 16px/1.5 system-ui, sans-serif; }
+  #setup { max-width: 36rem; margin: 10vh auto; padding: 0 1rem; }
+  button, select, input { font: inherit; margin: .3rem 0; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #fps { position: fixed; top: 0; right: 0; padding: .2rem .5rem; background: #000a; }
+  [hidden] { display: none !important; }
+</style>
+<div id="setup">
+  <h1>Quake II, engine test page</h1>
+  <p>Choose your <code>pak0.pak</code> and, for the full game, <code>pak1.pak</code> and <code>pak2.pak</code> too.
+    They stay in this browser. Nothing is saved here when you close the page.</p>
+  <p><input type="file" id="files" multiple aria-label="PAK files"></p>
+  <p><label>Renderer <select id="renderer"><option value="gles3">WebGL 2</option><option value="soft">Software</option></select></label></p>
+  <p><button id="play" disabled>Play</button> <span id="message" role="status"></span></p>
+</div>
+<canvas id="canvas" tabindex="-1" hidden></canvas>
+<div id="fps" hidden></div>
+<script type="module">
+import create from './qwasm2/qwasm2.js';
+
+const $ = (id) => document.getElementById(id);
+const SETTINGS = `set vid_gamma 1.6
+set cl_run 1
+bind w +forward
+bind s +back
+bind a +moveleft
+bind d +moveright
+bind SPACE +moveup
+bind c +movedown
+bind MOUSE1 +attack
+bind MWHEELUP weapprev
+bind MWHEELDOWN weapnext
+bind TRIG_RIGHT +attack
+bind BTN_SOUTH +moveup
+bind BTN_EAST +movedown
+bind SHOULDR_LEFT weapprev
+bind SHOULDR_RIGHT weapnext
+`;
+
+const paks = () => [...$('files').files].filter((f) => /^pak\d\.pak$/i.test(f.name));
+const size = () => [innerWidth, innerHeight].map((v) => Math.round(v * devicePixelRatio));
+
+function stop(text) {
+  $('canvas').hidden = $('fps').hidden = true;
+  $('setup').hidden = false;
+  $('message').textContent = text;
+}
+
+$('files').onchange = () => {
+  $('play').disabled = !paks().some((f) => f.name.toLowerCase() === 'pak0.pak');
+  $('message').textContent = $('play').disabled ? 'pak0.pak is missing' : '';
+};
+
+$('play').onclick = async () => {
+  $('play').disabled = true;
+  $('message').textContent = 'Loading...';
+  try {
+    const M = await create({
+      canvas: $('canvas'),
+      onQuit: () => stop('Reload the page to play again.'),
+      onFatal: (m) => stop(`The engine stopped: ${m}`),
+    });
+    for (const dir of ['/baseq2', '/qwasm2', '/qwasm2/baseq2']) M.FS.mkdir(dir);
+    for (const f of paks()) M.FS.writeFile(`/baseq2/${f.name.toLowerCase()}`, new Uint8Array(await f.arrayBuffer()));
+    M.FS.writeFile('/qwasm2/baseq2/autoexec.cfg', SETTINGS);
+    $('setup').hidden = true;
+    $('canvas').hidden = $('fps').hidden = false;
+    const [width, height] = size();
+    try {
+      M.callMain(['+set', 'vid_renderer', $('renderer').value, '+set', 'r_mode', '-1',
+        '+set', 'r_customwidth', `${width}`, '+set', 'r_customheight', `${height}`]);
+    } catch (e) {
+      if (e !== 'unwind') throw e; // how the engine leaves main() to run by frames
+    }
+    let timer;
+    addEventListener('resize', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => M._web_set_size(...size()), 300);
+    });
+    document.addEventListener('visibilitychange', () => M._web_pause(document.hidden ? 1 : 0));
+
+    let frames = 0, since = performance.now();
+    requestAnimationFrame(function count(now) {
+      frames++;
+      if (now - since > 1000) {
+        const renderer = M.ccall('web_get_cvar', 'string', ['string'], ['vid_renderer']);
+        $('fps').textContent = `${Math.round(frames * 1000 / (now - since))} fps, ${M.canvas.width}x${M.canvas.height}, ${renderer}`;
+        frames = 0;
+        since = now;
+      }
+      requestAnimationFrame(count);
+    });
+  } catch (e) {
+    stop(`It did not start: ${e.message ?? e}`);
+  }
+};
+</script>
+</html>

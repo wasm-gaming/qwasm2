@@ -1,0 +1,22 @@
+name: Test the engine
+description: >
+  Every test on the engine the `wasm` job built, in Chromium with id Software's official demo.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - uses: actions/download-artifact@v4
+      with: { name: wasm-dist, path: dist/qwasm2 }
+    - uses: actions/cache@v4
+      with:
+        path: .tmp/quake2-demo
+        key: quake2-demo-${{ hashFiles('scripts/fetch-demo.sh') }}
+    - shell: bash
+      run: |
+        make data
+        npm install -g playwright@1.63.0
+        playwright install --with-deps chromium-headless-shell
+    - shell: bash
+      run: NODE_PATH=$(npm root -g) make test

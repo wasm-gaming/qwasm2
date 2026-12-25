@@ -1,0 +1,502 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wasm-gaming <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:47:33 +0000
+Subject: [PATCH] Hand persistence, start and exit to the page
+
+The files under /qwasm2 are the page's to keep: no IndexedDB sync, only a call when they change, the autosave at each new level included. The engine is an ES module without embedded data or shell, started by the page, and it says when it quits or fails. The OpenGL 1 renderer, which needs GL4ES, is left out.
+---
+ Makefile                            | 27 +++++++-------
+ src/backends/unix/system.c          |  6 +--
+ src/backends/wasm/header/initfs.h   | 33 -----------------
+ src/backends/wasm/header/softexit.h | 33 -----------------
+ src/backends/wasm/header/syncfs.h   |  4 +-
+ src/backends/wasm/initfs.c          | 57 -----------------------------
+ src/backends/wasm/softexit.c        | 51 --------------------------
+ src/backends/wasm/syncfs.c          | 46 -----------------------
+ src/client/vid/vid.c                |  2 +-
+ src/common/frame.c                  | 31 ++--------------
+ src/server/sv_cmd.c                 |  7 ++++
+ 11 files changed, 31 insertions(+), 266 deletions(-)
+ delete mode 100644 src/backends/wasm/header/initfs.h
+ delete mode 100644 src/backends/wasm/header/softexit.h
+ delete mode 100644 src/backends/wasm/initfs.c
+ delete mode 100644 src/backends/wasm/softexit.c
+ delete mode 100644 src/backends/wasm/syncfs.c
+
+diff --git a/Makefile b/Makefile
+index 3b1481e..ba1ac26 100644
+--- a/Makefile
++++ b/Makefile
+@@ -434,7 +434,7 @@ endif
+ 
+ # Builds everything but the GLES1 renderer
+ ifeq ($(YQ2_OSTYPE), Emscripten)
+-all: config ref_soft ref_gl1 ref_gles3 game client
++all: config ref_soft ref_gles3 game client
+ else
+ all: config client server game ref_gl1 ref_gl3 ref_gles3 ref_soft
+ endif
+@@ -511,9 +511,9 @@ else # not Windows
+ 
+ ifeq ($(YQ2_OSTYPE), Emscripten)
+ client:
+-	@echo "===> Building index.html"
++	@echo "===> Building qwasm2.js"
+ 	${Q}mkdir -p release
+-	$(MAKE) release/index.html
++	$(MAKE) release/qwasm2.js
+ else
+ client:
+ 	@echo "===> Building quake2"
+@@ -534,7 +534,7 @@ build/client/%.o: %.c
+ endif
+ 
+ ifeq ($(YQ2_OSTYPE), Emscripten)
+-release/index.html : CFLAGS += -Wno-unused-result
++release/qwasm2.js : CFLAGS += -Wno-unused-result
+ else
+ release/quake2 : CFLAGS += -Wno-unused-result
+ endif
+@@ -588,12 +588,12 @@ release/quake2 : LDLIBS += -lexecinfo
+ endif
+ 
+ ifeq ($(YQ2_OSTYPE), Emscripten)
+-release/index.html : CFLAGS += -fPIC
+-release/index.html : LDFLAGS += -sFULL_ES2=1 -sFULL_ES3=1 -sMIN_WEBGL_VERSION=1 -sMAX_WEBGL_VERSION=2 -sMAIN_MODULE=2 \
+-                                 -sINITIAL_MEMORY=128MB -sTOTAL_STACK=4MB -sALLOW_MEMORY_GROWTH \
+-                                 --shell-file wasm/shell.html --preload-file=wasm/baseq2@/baseq2 \
+-                                 release/ref_soft.wasm release/ref_gl1.wasm release/ref_gles3.wasm \
+-                                 release/game_baseq2.wasm $(WASM_EXTRA_GAMES) -lidbfs.js
++release/qwasm2.js : CFLAGS += -fPIC
++release/qwasm2.js : LDFLAGS += -sFULL_ES2=1 -sFULL_ES3=1 -sMIN_WEBGL_VERSION=1 -sMAX_WEBGL_VERSION=2 -sMAIN_MODULE=2 \
++                                -sINITIAL_MEMORY=128MB -sSTACK_SIZE=4MB -sALLOW_MEMORY_GROWTH -sGROWABLE_ARRAYBUFFERS=0 \
++                                -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=createQuake2 -sENVIRONMENT=web -sINVOKE_RUN=0 \
++                                -sFORCE_FILESYSTEM -sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall \
++                                release/ref_soft.wasm release/ref_gles3.wasm release/game_baseq2.wasm
+ endif
+ 
+ ifeq ($(WITH_RPATH),yes)
+@@ -1094,9 +1094,8 @@ ifeq ($(YQ2_OSTYPE), Emscripten)
+ CLIENT_OBJS_ += \
+ 	src/backends/wasm/capmouse.o \
+ 	src/backends/wasm/export.o \
+-	src/backends/wasm/initfs.o \
+-	src/backends/wasm/softexit.o \
+-	src/backends/wasm/syncfs.o
++	src/backends/wasm/web_bridge.o \
++	src/backends/wasm/web_gamepad.o
+ endif
+ 
+ # ----------
+@@ -1315,7 +1314,7 @@ release/quake2.exe : src/win-wrapper/wrapper.c icon
+ 	$(Q)$(CC) -Wall -mwindows build/icon/icon.res src/win-wrapper/wrapper.c -o $@
+ 	$(Q)strip $@
+ else ifeq ($(YQ2_OSTYPE), Emscripten)
+-release/index.html : $(CLIENT_OBJS)
++release/qwasm2.js : $(CLIENT_OBJS)
+ 	@echo "===> LD $@"
+ 	${Q}$(CC) $(LDFLAGS) $(CLIENT_OBJS) $(LDLIBS) $(SDLLDFLAGS) -o $@
+ else
+diff --git a/src/backends/unix/system.c b/src/backends/unix/system.c
+index 194a145..aa410a4 100644
+--- a/src/backends/unix/system.c
++++ b/src/backends/unix/system.c
+@@ -50,7 +50,7 @@
+ 
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
+-#include "../wasm/header/softexit.h"
++#include "../wasm/header/syncfs.h"
+ #endif
+ 
+ // Pointer to game library
+@@ -90,7 +90,7 @@ Sys_Error(const char *error, ...)
+ 	fprintf(stderr, "Error: %s\n", string);
+ 
+ #ifdef __EMSCRIPTEN__
+-	wasm_soft_exit(1);
++	wasm_notify_fatal(string);
+ #endif
+ 
+ 	exit(1);
+@@ -115,7 +115,7 @@ Sys_Quit(void)
+ 	printf("------------------------------------\n");
+ 
+ #ifdef __EMSCRIPTEN__
+-	wasm_soft_exit(0);
++	wasm_notify_quit();
+ #endif
+ 
+ 	exit(0);
+diff --git a/src/backends/wasm/header/initfs.h b/src/backends/wasm/header/initfs.h
+deleted file mode 100644
+index 84c5610..0000000
+--- a/src/backends/wasm/header/initfs.h
++++ /dev/null
+@@ -1,33 +0,0 @@
+-/*
+- * Copyright (C) 2024 Gregory Maynard-Hoare
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Quake 2 WebAssembly browser database initialisation headers
+- *
+- * =======================================================================
+- */
+-
+-#ifndef WASM_INITFS_H
+-#define WASM_INITFS_H
+-
+-void wasm_init_fs(void);
+-int wasm_restore_busy(void);
+-
+-#endif
+diff --git a/src/backends/wasm/header/softexit.h b/src/backends/wasm/header/softexit.h
+deleted file mode 100644
+index f96ea7b..0000000
+--- a/src/backends/wasm/header/softexit.h
++++ /dev/null
+@@ -1,33 +0,0 @@
+-/*
+- * Copyright (C) 2026 Gregory Maynard-Hoare
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Quake 2 WebAssembly soft exit headers
+- *
+- * =======================================================================
+- */
+-
+-#ifndef WASM_SOFTEXIT_H
+-#define WASM_SOFTEXIT_H
+-
+-void wasm_soft_exit(int exit_code);
+-void wasm_soft_exit_fs_check(void);
+-
+-#endif
+diff --git a/src/backends/wasm/header/syncfs.h b/src/backends/wasm/header/syncfs.h
+index 5ee4d4e..a08e93c 100644
+--- a/src/backends/wasm/header/syncfs.h
++++ b/src/backends/wasm/header/syncfs.h
+@@ -19,7 +19,7 @@
+  *
+  * =======================================================================
+  *
+- * Quake 2 WebAssembly browser database sync headers
++ * What the page is told, see web_bridge.c
+  *
+  * =======================================================================
+  */
+@@ -28,5 +28,7 @@
+ #define WASM_SYNCFS_H
+ 
+ void wasm_sync_fs(void);
++void wasm_notify_quit(void);
++void wasm_notify_fatal(const char *message);
+ 
+ #endif
+diff --git a/src/backends/wasm/initfs.c b/src/backends/wasm/initfs.c
+deleted file mode 100644
+index 10e35ce..0000000
+--- a/src/backends/wasm/initfs.c
++++ /dev/null
+@@ -1,57 +0,0 @@
+-/*
+- * Copyright (C) 2024 Gregory Maynard-Hoare
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Quake 2 WebAssembly browser database initialisation code
+- *
+- * =======================================================================
+- */
+-
+-#include "header/initfs.h"
+-
+-#include <emscripten.h>
+-
+-void wasm_init_fs(void)
+-{
+-	// Fetch from IDBFS in the background.  This should only be called once!
+-	EM_ASM(
+-		Module.save_counter = 0;
+-		Module.restore_busy = 1;
+-		FS.mkdir("/qwasm2");
+-		FS.mount(IDBFS, {}, "/qwasm2");
+-		console.info("Loading data...");
+-		FS.syncfs(true, function (err) {
+-			if (err)
+-				console.warn("Failed to load data: " + err);
+-			else
+-				console.info("Data loaded.");
+-
+-			Module.restore_busy = 0;
+-		});
+-	);
+-}
+-
+-int wasm_restore_busy(void)
+-{
+-	// Verify whether IDBFS restore is complete
+-	return EM_ASM_INT(
+-		return Module.restore_busy;
+-	);
+-}
+diff --git a/src/backends/wasm/softexit.c b/src/backends/wasm/softexit.c
+deleted file mode 100644
+index 53524e6..0000000
+--- a/src/backends/wasm/softexit.c
++++ /dev/null
+@@ -1,51 +0,0 @@
+-/*
+- * Copyright (C) 2026 Gregory Maynard-Hoare
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Quake 2 WebAssembly soft exit code
+- *
+- * =======================================================================
+- */
+-
+-#include "header/softexit.h"
+-
+-#include <emscripten.h>
+-
+-static int soft_exit_code;
+-
+-void wasm_soft_exit(int exit_code)
+-{
+-	soft_exit_code = exit_code;
+-	emscripten_set_main_loop(wasm_soft_exit_fs_check, 0, 1);
+-}
+-
+-void wasm_soft_exit_fs_check(void)
+-{
+-	// Called repeatedly on program exit until everything is saved
+-	if (!EM_ASM_INT(
+-		return Module.save_counter;
+-	)) {
+-		emscripten_cancel_main_loop();
+-		EM_ASM({
+-			if (typeof Module.softExit === 'function')
+-				Module.softExit($0);
+-		}, soft_exit_code);
+-	}
+-}
+diff --git a/src/backends/wasm/syncfs.c b/src/backends/wasm/syncfs.c
+deleted file mode 100644
+index c4a0bad..0000000
+--- a/src/backends/wasm/syncfs.c
++++ /dev/null
+@@ -1,46 +0,0 @@
+-/*
+- * Copyright (C) 2024 Gregory Maynard-Hoare
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Quake 2 WebAssembly browser database sync code
+- *
+- * =======================================================================
+- */
+-
+-#include "header/syncfs.h"
+-
+-#include <emscripten.h>
+-
+-void wasm_sync_fs(void)
+-{
+-	// Sync to IDBFS in the background
+-	EM_ASM(
+-		Module.save_counter++;
+-		console.info("Saving data...");
+-		FS.syncfs(function (err) {
+-			Module.save_counter--;
+-
+-			if (err)
+-				console.warn("Failed to save data: " + err);
+-			else
+-				console.info("Data saved.");
+-		});
+-	);
+-}
+diff --git a/src/client/vid/vid.c b/src/client/vid/vid.c
+index bfc0c28..9c46503 100644
+--- a/src/client/vid/vid.c
++++ b/src/client/vid/vid.c
+@@ -343,7 +343,7 @@ qboolean
+ VID_HasRenderer(const char *renderer)
+ {
+ #ifdef __EMSCRIPTEN__
+-	return ((strcmp("soft", renderer) == 0) || (strcmp("gl1", renderer) == 0) || (strcmp("gles3", renderer) == 0));
++	return ((strcmp("soft", renderer) == 0) || (strcmp("gles3", renderer) == 0));
+ #else
+ 	char reflib_path[MAX_OSPATH] = {0};
+ 	VID_GetRendererLibPath(renderer, reflib_path, sizeof(reflib_path));
+diff --git a/src/common/frame.c b/src/common/frame.c
+index 6bf23ca..c39c37f 100644
+--- a/src/common/frame.c
++++ b/src/common/frame.c
+@@ -31,7 +31,7 @@
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten.h>
+ #include "../backends/wasm/header/capmouse.h"
+-#include "../backends/wasm/header/initfs.h"
++#include <sys/stat.h>
+ #endif
+ 
+ cvar_t *developer;
+@@ -351,34 +351,16 @@ Qcommon_Init(int argc, char **argv)
+ 	COM_InitArgv(argc, argv);
+ 
+ #ifdef __EMSCRIPTEN__
+-	// Mount filesystem asynchronously
+-	wasm_init_fs();
++	// Where games and settings are written; the page fills it before starting
++	mkdir("/qwasm2", 0777);
++#endif
+ 
+-	// This will be updated after the data restoration is complete
+-	emscripten_set_main_loop(Qcommon_StartSubsystems, 0, 1);
+-#else
+ 	Qcommon_StartSubsystems();
+-#endif
+ }
+ 
+ void
+ Qcommon_StartSubsystems(void)
+ {
+-#ifdef __EMSCRIPTEN__
+-	// Call JavaScript code to check restore status
+-	if (wasm_restore_busy())
+-		return;
+-
+-	emscripten_cancel_main_loop();
+-
+-	EM_ASM(
+-		if (typeof Module.hideConsole === 'function')
+-			Module.hideConsole();
+-	);
+-
+-	wasm_capture_mouse();
+-#endif
+-
+ 	Swap_Init();
+ 	Cbuf_Init();
+ 	Cmd_Init();
+@@ -883,11 +865,6 @@ void
+ Qcommon_Shutdown(void)
+ {
+ #ifdef __EMSCRIPTEN__
+-	EM_ASM(
+-		if (typeof Module.showConsole === 'function')
+-			Module.showConsole();
+-	);
+-
+ 	// Don't come back to the main loop after exiting.  Emscripten's runtime
+ 	// stays active, so saves in progress should still complete.
+ 	emscripten_cancel_main_loop();
+diff --git a/src/server/sv_cmd.c b/src/server/sv_cmd.c
+index 5ae09cf..ad6dd26 100644
+--- a/src/server/sv_cmd.c
++++ b/src/server/sv_cmd.c
+@@ -28,6 +28,10 @@
+ 
+ #include "header/server.h"
+ 
++#ifdef __EMSCRIPTEN__
++#include "../backends/wasm/header/syncfs.h"
++#endif
++
+ /*
+  * Specify a list of master servers
+  */
+@@ -271,6 +275,9 @@ SV_GameMap_f(void)
+ 	{
+ 		SV_WriteServerFile(true);
+ 		SV_CopySaveGame("current", "save0");
++#ifdef __EMSCRIPTEN__
++		wasm_sync_fs();
++#endif
+ 	}
+ }
+ 

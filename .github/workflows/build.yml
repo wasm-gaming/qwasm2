@@ -1,0 +1,40 @@
+name: Build
+
+# Builds the engine and tests it. The demo page and the release come with milestone 4.
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    container:
+      image: emscripten/emsdk:6.0.2   # pinned, same as scripts/build-docker.sh
+    steps:
+      - uses: actions/checkout@v4
+      - run: make build-wasm-ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-dist
+          path: |
+            dist/qwasm2/*.js
+            dist/qwasm2/*.wasm
+          if-no-files-found: error
+
+  test:
+    needs: wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/browser-tests

@@ -8,10 +8,22 @@ Quake II in the browser: [GMH-Code/Qwasm2](https://github.com/GMH-Code/Qwasm2) (
 a wasm-gaming engine. Sibling of [wasm-gaming/qwasm](https://github.com/wasm-gaming/qwasm), whose
 layout and conventions it follows. The plan is the latest directory in `ROADMAP/`.
 
+## Layout
+
+- `patches/`: our changes to upstream's files, one per topic. `engine/`: our own C files, compiled in.
+- `scripts/`: the pinned build. `tests/`: Chromium on the built engine.
+- `src/demo/`: for now, a bare page to try the engine on real machines (`make preview`).
+- Output in `dist/`, git-ignored: the engine, two renderers and the game, which must stay together.
+
 ## Verification commands
 
-None yet: there is no code. Milestone 1 of the plan adds the build and its tests, and lists the
-commands here.
+- `make build-wasm`: the engine, from scratch, in the pinned emsdk image (Docker, about a minute).
+  Needed after a change in `patches/`, `engine/` or `scripts/`. `DOCKER_EXTRA_ARGS` helps behind a proxy.
+- `make data`, once: the official demo, for the tests.
+- `make test`: needs Playwright. `QUAKE2_DATA=<dir>` runs it on other data, such as the full game's.
+
+To change a patch: apply them all to a clone of upstream at the pinned revision, one commit each,
+and write them again with `git format-patch --zero-commit --no-signature -N`.
 
 ## Boundaries
 

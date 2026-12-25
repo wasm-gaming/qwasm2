@@ -1,9 +1,17 @@
-# boilerplait
+# qwasm2
 
-A project template with built-in conventions for AI coding agents.
+Quake II in the browser: [GMH-Code/Qwasm2](https://github.com/GMH-Code/Qwasm2) (Yamagi Quake II)
+as a [wasm-gaming](https://github.com/wasm-gaming) engine. **Work in progress**: the engine builds
+and is tested; the SDK, the app and the demo are the next milestones of the [plan](ROADMAP/).
 
-- [`AGENTS.md`](AGENTS.md) — rules for agents (`CLAUDE.md` symlinks to it).
-- [`ROADMAP/`](ROADMAP/) — project plan by date, with Mermaid Gantt diagrams.
-- [`RECORD/`](RECORD/) — project memory (`.WIP` append-only, `.completed` read-only).
+It ships no game data: you bring `pak0.pak`, from the official demo or from the full game.
 
-All code and documentation in this repository are written in English.
+```sh
+make build-wasm   # the engine, needs Docker
+make preview      # a bare test page, at http://localhost:8041
+```
+
+- [`AGENTS.md`](AGENTS.md) and [`STACK.md`](STACK.md): rules, layout and commands.
+- [`RECORD/`](RECORD/): project memory.
+
+GPL-2.0-or-later, as Quake II's source code.
