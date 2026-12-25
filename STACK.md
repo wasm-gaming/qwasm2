@@ -12,6 +12,7 @@ layout and conventions it follows. The plan is the latest directory in `ROADMAP/
 
 - `patches/`: our changes to upstream's files, one per topic. `engine/`: our own C files, compiled in.
 - `scripts/`: the pinned build. `tests/`: Chromium on the built engine.
+- `src/qwasm2.*.ts`: the SDK, on engine-specs: options, controls, picture size, saved games, and the engine itself.
 - `src/demo/`: for now, a bare page to try the engine on real machines (`make preview`).
 - Output in `dist/`, git-ignored: the engine, two renderers and the game, which must stay together.
 
@@ -20,7 +21,7 @@ layout and conventions it follows. The plan is the latest directory in `ROADMAP/
 - `make build-wasm`: the engine, from scratch, in the pinned emsdk image (Docker, about a minute).
   Needed after a change in `patches/`, `engine/` or `scripts/`. `DOCKER_EXTRA_ARGS` helps behind a proxy.
 - `make data`, once: the official demo, for the tests.
-- `make test`: needs Playwright. `QUAKE2_DATA=<dir>` runs it on other data, such as the full game's.
+- `make test`: builds the SDK first; needs Playwright. `QUAKE2_DATA=<dir>` runs it on other data, such as the full game's.
 
 To change a patch: apply them all to a clone of upstream at the pinned revision, one commit each,
 and write them again with `git format-patch --zero-commit --no-signature -N`.
