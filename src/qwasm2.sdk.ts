@@ -855,7 +855,7 @@ function startCommands({ load, map, skill }: Qwasm2Options): string[] {
 export class Qwasm2SDK extends EngineSDKBase<Qwasm2Payloads> {
   static readonly id = ENGINE_ID;
   /** Kept in step with package.json by `node scripts/sync-version.mjs`. */
-  static readonly version = '0.1.0';
+  static readonly version = '0.2.0';
   static readonly name = 'Quake II';
   static readonly description =
     'Quake II (Yamagi Quake II, through Qwasm2) compiled to WebAssembly. Ships none of the game: the player provides its PAK files, and they never leave their browser.';
